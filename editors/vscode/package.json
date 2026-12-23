@@ -2,7 +2,7 @@
   "name": "workstation-dsl",
   "displayName": "Workstation DSL (.ws)",
   "description": "Syntax highlighting, language configuration, and LSP integration for Workstation (.ws) configuration files",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "publisher": "dovocode",
   "license": "MIT",
   "engines": {

@@ -27,7 +27,7 @@ jobs:
           - runner: ubuntu-24.04-arm
             platform: linux
             arch: arm64
-          - runner: macos-15
+          - runner: xcode-27
             platform: darwin
             arch: arm64
           - runner: macos-15-intel

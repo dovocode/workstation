@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, xcode-27]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -76,7 +76,7 @@ jobs:
           version="${GITHUB_REF_NAME#go-}"
           version="${version#v}"
           if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
-            version="0.8.0-dev+${GITHUB_SHA::7}"
+            version="0.8.1-dev+${GITHUB_SHA::7}"
           fi
           mkdir -p dist/go-bin
           go build -trimpath -ldflags "-s -w -X main.version=${version}" \
