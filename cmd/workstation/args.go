@@ -46,6 +46,7 @@ var topLevelCommands = map[string]bool{
 	"check":         true,
 	"fmt":           true,
 	"lsp":           true,
+	"tools":         true,
 	"migrate-state": true,
 	"status":        true,
 	"doctor":        true,

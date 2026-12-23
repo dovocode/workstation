@@ -933,6 +933,8 @@ func (c *compiler) evalResourceBlock(s *ast.ResourceBlockStmt, sc *evalScope) Va
 		return c.evalLlamaSwap(s, sc)
 	case "mcp_server":
 		return c.evalMCPServer(s, sc)
+	case "agent_tools":
+		return c.evalAgentTools(s, sc)
 	case "ssh_config":
 		return c.evalSSHConfig(s, sc)
 	case "git_config":

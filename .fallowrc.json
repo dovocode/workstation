@@ -7,6 +7,9 @@
     "scripts/*.mjs",
     "docs/assets/theme.css"
   ],
+  "ignorePatterns": [
+    "editors/**"
+  ],
   "ignoreDependencies": [
     "postject",
     "@docusaurus/theme-common",

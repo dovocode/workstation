@@ -100,7 +100,7 @@
         },
         {
           "name": "keyword.declaration.workstation",
-          "match": "\\b(workstation|extension|ext|tools|editor_extensions|download|git_repo|file|shell|symlink|custom_tool|launch_agent|systemd_service|provision|llama_swap|mcp_server|ssh_config|git_config|netbird|tailscale|lima|firecracker|microsandbox|microvm|android_emulator|ios_simulator|npm_health|task|alias|after_apply)\\b"
+          "match": "\\b(workstation|extension|ext|tools|editor_extensions|download|git_repo|file|shell|symlink|custom_tool|launch_agent|systemd_service|provision|llama_swap|mcp_server|agent_tools|ssh_config|git_config|netbird|tailscale|lima|firecracker|microsandbox|microvm|android_emulator|ios_simulator|npm_health|task|alias|after_apply)\\b"
         }
       ]
     },

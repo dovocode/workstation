@@ -30,6 +30,7 @@ Evaluation executes zero external processes and performs no mutations, so
 | `[override] provision <op> "<name>" { ... }` | Retained setup (`brew_tap`, `apt_repository`, `copy_file`, `macos_default`, `macos_installer`, `linger`, `group_member`, `service`, `check`) |
 | `[override] llama_swap "<name>" { ... }` | Managed `llama-swap` proxy, verified model downloads, validated YAML config, OS service, and health/model tasks |
 | `[override] mcp_server "<name>" { ... }` | Single-source MCP server fanned out to `claude_code`, `claude_desktop`, `cursor`, `vscode`, `codex`, `antigravity` |
+| `[override] agent_tools "<name>" { ... }` | Auto-generated per-machine `TOOLS.md` inventory fanned out to `agents`, `codex`, `claude_code`, `gemini`, `antigravity`, `opencode`, `grok` |
 | `[override] ssh_config "<name>" { ... }` | Typed `~/.ssh/config.d/<name>.conf` `host` blocks with automatic `~/.ssh/config` `Include` |
 | `[override] git_config "<name>" { ... }` | Typed Git config with `user` + dotted `settings` and automatic `[include]` / `[includeIf]` in `~/.gitconfig` |
 | `[override] netbird "<name>" { ... }` | Managed NetBird peer, daemon service, profile, ephemeral `--setup-key-file`, and status/up/down/networks tasks |
@@ -100,6 +101,7 @@ workstation fmt --check workstation.ws
 workstation check --config workstation.ws
 workstation check --config workstation.ws --verify-extensions
 workstation check --config workstation.ws --platform linux --json
+workstation tools --config workstation.ws
 
 # Planning, reconciliation, state, and diagnostics
 workstation plan --config workstation.ws
@@ -125,5 +127,4 @@ workstation lsp
 - **Migration from TypeScript:** Run `workstation export-ws --output workstation.ws`
   with the TypeScript CLI, then format and validate with the Go CLI. See
   [docs/migration-to-ws.md](migration-to-ws.md).
-- **Editor support:** Syntax highlighting and LSP setup for VS Code, Neovim, and
-  Helix live in `editors/vscode/README.md`.
+- **Editor & agent support:** VS Code (`editors/vscode`), Zed (`editors/zed`), Tree-sitter (`editors/tree-sitter-workstation`), and the official Agent Skill (`skills/workstation/SKILL.md`, installable via `gh skill install dovocode/workstation workstation`).

@@ -9,7 +9,7 @@
     }
   ],
   "metadata": {
-    "version": "0.8.6",
+    "version": "0.8.7",
     "license": "MIT",
     "description": "Workstation DSL (.ws) grammar for tree-sitter",
     "authors": [

@@ -24,7 +24,7 @@ Syntax highlighting, bracket/comment configuration, and Language Server Protocol
 Download `workstation-dsl-<version>.vsix` from the latest [GitHub Release](https://github.com/dovocode/workstation/releases) and install it:
 
 ```sh
-code --install-extension workstation-dsl-0.8.6.vsix
+code --install-extension workstation-dsl-0.8.7.vsix
 ```
 
 (Works identically with Cursor, Windsurf, and VSCodium via `cursor --install-extension` / `codium --install-extension`.)

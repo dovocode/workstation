@@ -12,6 +12,8 @@ import (
 
 	"github.com/dovocode/workstation/internal/dsl/ast"
 	"github.com/dovocode/workstation/internal/ir"
+	"github.com/dovocode/workstation/internal/remote"
+	"github.com/dovocode/workstation/internal/render"
 	"github.com/dovocode/workstation/internal/resources"
 	"github.com/dovocode/workstation/internal/runtime/llamaswap"
 	"github.com/dovocode/workstation/internal/secrets"
@@ -691,6 +693,170 @@ func buildMCPClientEntry(
 		return filepath.Join(home, ".gemini", "antigravity", "mcp_config.json"), ir.FormatJSON, []string{"mcpServers", name}, entry
 	default:
 		return filepath.Join(home, ".config", client, "mcp.json"), ir.FormatJSON, []string{"mcpServers", name}, entry
+	}
+}
+
+func (c *compiler) evalAgentTools(s *ast.ResourceBlockStmt, sc *evalScope) Value {
+	name, ok := c.evalString(s.Name, sc, "name")
+	if !ok {
+		return invalidVal()
+	}
+	if !ir.ValidProvisionName(name) {
+		c.bag.Add(s.Name.GetSpan(), "E2146", fmt.Sprintf("invalid agent_tools name %q", name), "")
+	}
+	for _, blk := range s.Blocks {
+		c.bag.Add(blk.Span, "E2146", fmt.Sprintf("unexpected nested block %q in agent_tools", blk.Name), "")
+	}
+
+	var (
+		clients       []string
+		targets       []string
+		title         string
+		intro         string
+		notes         map[string]string
+		extraMarkdown string
+		extraFile     string
+		ifExists      = ir.IfExistsOverwrite
+		dependsOn     []string
+	)
+	allowedClients := []string{"agents", "codex", "claude_code", "gemini", "antigravity", "opencode", "grok"}
+
+	for _, f := range s.Fields {
+		switch f.Key {
+		case "clients":
+			listExpr, ok := f.Value.(*ast.ListExpr)
+			if !ok {
+				if sl, ok2 := c.evalStringList(f.Value, sc, "clients"); ok2 {
+					for _, cl := range sl {
+						if !slices.Contains(allowedClients, cl) {
+							c.bag.Add(f.Value.GetSpan(), "E2146", fmt.Sprintf("unknown agent_tools client %q", cl), "valid clients: "+strings.Join(allowedClients, ", "))
+							continue
+						}
+						clients = append(clients, cl)
+					}
+				}
+				continue
+			}
+			for _, elem := range listExpr.Items {
+				if cl, ok := c.evalEnum(elem, sc, allowedClients); ok {
+					clients = append(clients, cl)
+				}
+			}
+		case "targets":
+			targets, _ = c.evalStringList(f.Value, sc, "targets")
+		case "title":
+			title, _ = c.evalString(f.Value, sc, "title")
+		case "intro":
+			intro, _ = c.evalString(f.Value, sc, "intro")
+		case "notes":
+			notes, _ = c.evalStringMap(f.Value, sc, "notes")
+		case "extra_markdown":
+			extraMarkdown, _ = c.evalString(f.Value, sc, "extra_markdown")
+		case "extra_file":
+			if v, ok := c.evalString(f.Value, sc, "extra_file"); ok {
+				if remote.IsRemote(sc.filePath) {
+					c.bag.Add(f.Value.GetSpan(), "E2146", "extra_file is not allowed in remote .ws files", "inline extra_markdown instead")
+					continue
+				}
+				resolved := ir.ExpandPath(v, c.ctx, true)
+				rel, relErr := filepath.Rel(c.ctx.ConfigDir, resolved)
+				if relErr != nil || strings.HasPrefix(rel, "..") {
+					c.bag.Add(f.Value.GetSpan(), "E2146", fmt.Sprintf("extra_file %q must stay within config_dir", v), "")
+					continue
+				}
+				if raw, readErr := c.opts.ReadFile(resolved); readErr != nil {
+					c.bag.Add(f.Value.GetSpan(), "E2146", fmt.Sprintf("cannot read extra_file %q: %v", v, readErr), "")
+				} else {
+					extraFile = string(raw)
+				}
+			}
+		case "if_exists":
+			if pol, ok := c.evalEnum(f.Value, sc, []string{"overwrite", "update", "ignore"}); ok {
+				ifExists = ir.IfExistsPolicy(pol)
+			}
+		case "depends_on":
+			dependsOn = c.evalDependsOn(f.Value, sc)
+		default:
+			c.bag.Add(f.KeySpan, "E2146", fmt.Sprintf("unknown field %q in agent_tools", f.Key), "")
+		}
+	}
+
+	if len(clients) == 0 && len(targets) == 0 {
+		c.bag.Add(s.Span, "E2146", "agent_tools requires at least one client in 'clients' or path in 'targets'", "")
+	}
+
+	combinedExtra := strings.TrimSpace(extraMarkdown)
+	if trimmedFile := strings.TrimSpace(extraFile); trimmedFile != "" {
+		if combinedExtra != "" {
+			combinedExtra += "\n\n" + trimmedFile
+		} else {
+			combinedExtra = trimmedFile
+		}
+	}
+
+	resolvedTargets := make([]string, 0, len(clients)+len(targets))
+	byClient := make(map[string]string, len(clients))
+	for _, cl := range dedupeStrings(clients) {
+		resolvedTargets = append(resolvedTargets, agentToolsClientTarget(cl, c.ctx.Home))
+	}
+	for _, t := range targets {
+		resolvedTargets = append(resolvedTargets, ir.ExpandPath(t, c.ctx, false))
+	}
+	resolvedTargets = dedupeStrings(resolvedTargets)
+
+	ids := make([]string, 0, len(resolvedTargets))
+	for _, target := range resolvedTargets {
+		res := ir.Resource{
+			Kind:      ir.KindGeneratedFile,
+			Target:    target,
+			Format:    ir.FormatText,
+			IfExists:  ifExists,
+			Value:     "",
+			DependsOn: dependsOn,
+		}
+		id := c.addResource(res, s.Override, s.Span, sc)
+		ids = append(ids, id)
+	}
+	for _, cl := range dedupeStrings(clients) {
+		byClient[cl] = "file:" + agentToolsClientTarget(cl, c.ctx.Home)
+	}
+
+	if sc.active && len(ids) > 0 {
+		c.agentTools = append(c.agentTools, agentToolsSpec{
+			resourceIDs: ids,
+			options: render.AgentToolsOptions{
+				Title:         title,
+				Intro:         intro,
+				Notes:         notes,
+				ExtraMarkdown: combinedExtra,
+			},
+		})
+	}
+
+	if len(ids) == 1 {
+		return Value{Kind: ValResource, ResourceID: ids[0], ResourceTarget: resolvedTargets[0]}
+	}
+	return Value{Kind: ValResourceGroup, ResourceIDs: ids, ResourceBy: byClient}
+}
+
+func agentToolsClientTarget(client, home string) string {
+	switch client {
+	case "agents":
+		return filepath.Join(home, ".agents", "TOOLS.md")
+	case "codex":
+		return filepath.Join(home, ".codex", "TOOLS.md")
+	case "claude_code":
+		return filepath.Join(home, ".claude", "TOOLS.md")
+	case "gemini":
+		return filepath.Join(home, ".gemini", "TOOLS.md")
+	case "antigravity":
+		return filepath.Join(home, ".gemini", "antigravity-cli", "TOOLS.md")
+	case "opencode":
+		return filepath.Join(home, ".config", "opencode", "TOOLS.md")
+	case "grok":
+		return filepath.Join(home, ".grok", "TOOLS.md")
+	default:
+		return filepath.Join(home, ".config", client, "TOOLS.md")
 	}
 }
 

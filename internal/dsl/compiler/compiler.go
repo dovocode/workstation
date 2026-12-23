@@ -15,6 +15,7 @@ import (
 	"github.com/dovocode/workstation/internal/extensions"
 	"github.com/dovocode/workstation/internal/ir"
 	"github.com/dovocode/workstation/internal/remote"
+	"github.com/dovocode/workstation/internal/render"
 )
 
 // Options controls compilation behavior.
@@ -157,6 +158,11 @@ type miseFileCheck struct {
 	span      diag.Span
 }
 
+type agentToolsSpec struct {
+	resourceIDs []string
+	options     render.AgentToolsOptions
+}
+
 type env struct {
 	parent *env
 	vars   map[string]Value
@@ -208,6 +214,7 @@ type compiler struct {
 	aliasSpan          map[string]diag.Span
 	afterApply         []ir.TaskDefinition
 	miseFiles          []miseFileCheck
+	agentTools         []agentToolsSpec
 	depSpans           map[string][]depCheck
 }
 
@@ -1119,6 +1126,25 @@ func (c *compiler) finalize() {
 			}
 			seen[cur] = true
 			cur = next
+		}
+	}
+
+	// 4. Render deferred agent_tools (TOOLS.md) resources from the full resolved inventory.
+	if len(c.agentTools) > 0 {
+		snapshot := ir.ResolvedConfig{
+			ID:        c.configID,
+			Context:   c.ctx,
+			Resources: c.resources,
+			Tasks:     c.tasks,
+			Aliases:   c.aliases,
+		}
+		for _, spec := range c.agentTools {
+			content := render.AgentToolsMarkdown(snapshot, spec.options)
+			for _, id := range spec.resourceIDs {
+				if idx, ok := c.resIndex[id]; ok {
+					c.resources[idx].Value = content
+				}
+			}
 		}
 	}
 }

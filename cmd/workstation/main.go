@@ -22,6 +22,7 @@ import (
 	"github.com/dovocode/workstation/internal/persistence"
 	"github.com/dovocode/workstation/internal/reconcile"
 	"github.com/dovocode/workstation/internal/remote"
+	"github.com/dovocode/workstation/internal/render"
 	"github.com/dovocode/workstation/internal/resources"
 	"github.com/dovocode/workstation/internal/runtime/lima"
 	"github.com/dovocode/workstation/internal/runtime/llamaswap"
@@ -33,7 +34,7 @@ import (
 	"github.com/dovocode/workstation/internal/selfupdate"
 )
 
-var version = "0.8.6"
+var version = "0.8.7"
 
 const defaultConfigFile = "workstation.ws"
 
@@ -138,7 +139,7 @@ func runCLI(ctx context.Context, args []string, deps cliDeps) int {
 		fmt.Fprintln(deps.Stderr, err)
 		return 1
 	}
-	if !opts.ListTasks && opts.Task == "" && opts.Command != "check" {
+	if !opts.ListTasks && opts.Task == "" && opts.Command != "check" && opts.Command != "tools" {
 		fmt.Fprintf(deps.Stdout, "Loading configuration: %s\n", entry)
 	}
 	irCtx, err := buildContext(entry, opts.Machine, opts.Platform)
@@ -189,6 +190,9 @@ func runCLI(ctx context.Context, args []string, deps cliDeps) int {
 			}
 		}
 		return runCheckOutput(entry, cfg, opts, deps)
+	}
+	if opts.Command == "tools" {
+		return runToolsDoc(cfg, deps)
 	}
 	if opts.ListTasks {
 		return runListTasks(cfg, deps)
@@ -454,6 +458,7 @@ Commands:
   check             Statically type-check and resolve a workstation.ws file
   fmt               Format .ws configuration files canonically
   lsp               Run the .ws Language Server Protocol server over stdio
+  tools             Print the generated per-machine TOOLS.md inventory for agents
   build             Reconcile the workstation
   upgrade [IDs]     Refresh package pins and reconcile the workstation
   plan              Preview reconciliation without writing locks or state
@@ -496,6 +501,19 @@ func runCheckOutput(entry string, cfg ir.ResolvedConfig, opts cliOptions, deps c
 	fmt.Fprintf(deps.Stdout, "OK %s (%s/%s): %d resource(s), %d task(s), %d alias(es)\n",
 		entry, cfg.Context.Platform, cfg.Context.Machine,
 		len(cfg.Resources), len(cfg.Tasks), len(cfg.Aliases))
+	return 0
+}
+
+func runToolsDoc(cfg ir.ResolvedConfig, deps cliDeps) int {
+	for _, r := range cfg.Resources {
+		if r.Kind == ir.KindGeneratedFile && r.Format == ir.FormatText && filepath.Base(r.Target) == "TOOLS.md" {
+			if s, ok := r.Value.(string); ok && s != "" {
+				fmt.Fprint(deps.Stdout, s)
+				return 0
+			}
+		}
+	}
+	fmt.Fprint(deps.Stdout, render.AgentToolsMarkdown(cfg, render.AgentToolsOptions{}))
 	return 0
 }
 

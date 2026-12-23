@@ -354,7 +354,7 @@ func (p *parser) looksLikeResourceDecl() bool {
 	case "tools", "editor_extensions", "file", "shell", "provision", "ext":
 		return t1.Kind == lexer.Ident
 	case "symlink", "launch_agent", "systemd_service", "custom_tool",
-		"download", "git_repo", "llama_swap", "mcp_server",
+		"download", "git_repo", "llama_swap", "mcp_server", "agent_tools",
 		"ssh_config", "git_config", "netbird", "tailscale",
 		"lima", "firecracker", "microsandbox", "microvm",
 		"android_emulator", "ios_simulator", "npm_health":
@@ -426,13 +426,13 @@ func (p *parser) parseResourceOnly(override bool, startSpan diag.Span) ast.Stmt 
 	case "ext":
 		return p.parseExtResource(override, startSpan)
 	case "launch_agent", "systemd_service", "custom_tool",
-		"download", "git_repo", "llama_swap", "mcp_server",
+		"download", "git_repo", "llama_swap", "mcp_server", "agent_tools",
 		"ssh_config", "git_config", "netbird", "tailscale",
 		"lima", "firecracker", "microsandbox", "microvm",
 		"android_emulator", "ios_simulator", "npm_health":
 		return p.parseNamedResourceBlock(override, startSpan)
 	default:
-		p.bag.Add(tok.Span, "E1007", fmt.Sprintf("unknown declaration %q", tok.Text), "valid declarations: workstation, import, param, use, extension, ext, let, on, when, tools, editor_extensions, file, shell, symlink, download, git_repo, launch_agent, systemd_service, custom_tool, provision, llama_swap, mcp_server, ssh_config, git_config, netbird, tailscale, lima, firecracker, microsandbox, microvm, android_emulator, ios_simulator, npm_health, task, alias, after_apply")
+		p.bag.Add(tok.Span, "E1007", fmt.Sprintf("unknown declaration %q", tok.Text), "valid declarations: workstation, import, param, use, extension, ext, let, on, when, tools, editor_extensions, file, shell, symlink, download, git_repo, launch_agent, systemd_service, custom_tool, provision, llama_swap, mcp_server, agent_tools, ssh_config, git_config, netbird, tailscale, lima, firecracker, microsandbox, microvm, android_emulator, ios_simulator, npm_health, task, alias, after_apply")
 		return nil
 	}
 }

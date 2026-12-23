@@ -291,9 +291,10 @@ type ResolvedConfig struct {
 var BuiltinCommands = map[string]bool{
 	"help":     true,
 	"init":     true,
-	"check":    true,
-	"fmt":      true,
-	"lsp":      true,
+	"check":         true,
+	"fmt":           true,
+	"lsp":           true,
+	"tools":         true,
 	"build":    true,
 	"upgrade":  true,
 	"plan":     true,
