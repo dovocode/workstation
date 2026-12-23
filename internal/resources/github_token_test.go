@@ -2,7 +2,10 @@ package resources
 
 import (
 	"context"
+	"slices"
 	"testing"
+
+	"github.com/dovocode/workstation/internal/ir"
 )
 
 func resetGHTokenCacheForTest(t *testing.T, lookup func(context.Context) string) {
@@ -59,5 +62,40 @@ func TestResolveGitHubTokenAndMiseRunEnvironment(t *testing.T) {
 	}
 	if env := MiseRunEnvironment(context.Background(), &ProcessRunner{}); env != nil {
 		t.Fatalf("expected nil override env when GITHUB_TOKEN is already set, got %v", env)
+	}
+}
+
+func TestRefreshPackageMetadataRunsMiseSelfUpdateBestEffort(t *testing.T) {
+	var calls []string
+	runner := &FakeRunner{
+		Handler: func(_ context.Context, cmd string, args []string, _ RunOptions) (CommandResult, error) {
+			calls = append(calls, cmd+" "+args[0])
+			if cmd == "mise" && args[0] == "self-update" {
+				// Simulate Homebrew/apt-managed mise refusing self-update.
+				return CommandResult{ExitCode: 1, Stderr: "managed by brew"}, nil
+			}
+			return CommandResult{ExitCode: 0}, nil
+		},
+	}
+
+	resList := []ir.Resource{
+		{Kind: ir.KindPackage, Manager: ir.ManagerMise, Name: "grok", Version: "latest"},
+		{Kind: ir.KindPackage, Manager: ir.ManagerBrew, Name: "jq"},
+	}
+
+	if err := RefreshPackageMetadata(context.Background(), resList, true, nil, runner); err != nil {
+		t.Fatalf("expected best-effort mise self-update not to fail refresh: %v", err)
+	}
+	if !slices.Contains(calls, "brew update") || !slices.Contains(calls, "mise self-update") {
+		t.Fatalf("expected brew update and mise self-update calls, got %v", calls)
+	}
+
+	// Selecting only brew must not run mise self-update.
+	calls = nil
+	if err := RefreshPackageMetadata(context.Background(), resList, false, []string{"package:brew:jq"}, runner); err != nil {
+		t.Fatalf("expected targeted brew refresh to succeed: %v", err)
+	}
+	if slices.Contains(calls, "mise self-update") {
+		t.Fatalf("did not expect mise self-update when only brew is selected, got %v", calls)
 	}
 }

@@ -2,11 +2,12 @@ package resources
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/dovocode/workstation/internal/ir"
 )
 
-// RefreshPackageMetadata refreshes APT and Homebrew metadata once per selected backend before upgrade pin resolution.
+// RefreshPackageMetadata refreshes APT, Homebrew, and mise metadata once per selected backend before upgrade pin resolution.
 func RefreshPackageMetadata(
 	ctx context.Context,
 	resList []ir.Resource,
@@ -37,6 +38,16 @@ func RefreshPackageMetadata(
 	if managers[ir.ManagerBrew] || managers[ir.ManagerBrewCask] {
 		if _, err := RequireSuccess(ctx, runner, "brew", []string{"update"}, RunOptions{StreamOutput: true}); err != nil {
 			return err
+		}
+	}
+	if managers[ir.ManagerMise] {
+		if res, err := runner.Run(ctx, "mise", []string{"self-update", "-y"}, RunOptions{
+			Environment:  MiseRunEnvironment(ctx, runner),
+			StreamOutput: true,
+		}); err != nil {
+			runner.Report(fmt.Sprintf("mise self-update skipped: %v", err))
+		} else if res.ExitCode != 0 {
+			runner.Report("mise self-update skipped (managed by package manager or unavailable)")
 		}
 	}
 	return nil
