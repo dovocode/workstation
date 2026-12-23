@@ -13,15 +13,18 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/dovocode/workstation/internal/ir"
 )
 
 var (
-	osReleaseLineRe   = regexp.MustCompile(`(?m)^([A-Z_]+)=["']?([a-z0-9._-]+)["']?$`)
-	aptSuiteAutoRe    = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-	aptArchAutoRe     = regexp.MustCompile(`^[a-z0-9]+$`)
-	defaultsMissingRe = regexp.MustCompile(`(?i)does not exist|not found`)
+	osReleaseLineRe        = regexp.MustCompile(`(?m)^([A-Z_]+)=["']?([a-z0-9._-]+)["']?$`)
+	aptSuiteAutoRe         = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+	aptArchAutoRe          = regexp.MustCompile(`^[a-z0-9]+$`)
+	defaultsMissingRe      = regexp.MustCompile(`(?i)does not exist|not found`)
+	launchdPollInterval    = 150 * time.Millisecond
+	launchdPollMaxAttempts = 20
 )
 
 // IsRepositoryResource reports whether a resource sets up a package repository (must run before locking).
@@ -639,22 +642,69 @@ func startExistingService(ctx context.Context, op ir.ProvisionOperation, runner 
 		return err
 	}
 	dom := serviceLaunchdDomain(op)
-	loaded, err := runner.Run(ctx, "launchctl", []string{"print", dom + "/" + op.Name}, RunOptions{})
+	optSession := op.OptionalSession != nil && *op.OptionalSession
+	if optSession {
+		domRes, err := runner.Run(ctx, "launchctl", []string{"print", dom}, RunOptions{})
+		if err != nil {
+			return err
+		}
+		if domRes.ExitCode != 0 {
+			return nil
+		}
+		if op.Plist != "" {
+			ok, err := pathExists(op.Plist)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return nil
+			}
+		}
+	}
+	target := dom + "/" + op.Name
+	loaded, err := runner.Run(ctx, "launchctl", []string{"print", target}, RunOptions{})
 	if err != nil {
 		return err
 	}
 	var args []string
 	if loaded.ExitCode == 0 {
-		args = []string{"kickstart", "-k", dom + "/" + op.Name}
+		args = []string{"kickstart", "-k", target}
 	} else {
 		args = []string{"bootstrap", dom, op.Plist}
 	}
 	if op.Scope == "system" {
-		_, err = RequireSuccess(ctx, runner, "sudo", append([]string{"launchctl"}, args...), RunOptions{})
-		return err
+		if _, err = RequireSuccess(ctx, runner, "sudo", append([]string{"launchctl"}, args...), RunOptions{}); err != nil {
+			return err
+		}
+	} else {
+		if _, err = RequireSuccess(ctx, runner, "launchctl", args, RunOptions{}); err != nil {
+			return err
+		}
 	}
-	_, err = RequireSuccess(ctx, runner, "launchctl", args, RunOptions{})
-	return err
+	return waitForLaunchdRunning(ctx, target, runner)
+}
+
+func waitForLaunchdRunning(ctx context.Context, target string, runner Runner) error {
+	for attempt := 0; attempt < launchdPollMaxAttempts; attempt++ {
+		res, err := runner.Run(ctx, "launchctl", []string{"print", target}, RunOptions{})
+		if err != nil {
+			return err
+		}
+		if res.ExitCode == 0 && strings.Contains(res.Stdout, "state = running") {
+			return nil
+		}
+		if attempt+1 == launchdPollMaxAttempts || launchdPollInterval <= 0 {
+			continue
+		}
+		timer := time.NewTimer(launchdPollInterval)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return nil
 }
 
 func inspectCheck(ctx context.Context, op ir.ProvisionOperation, runner Runner) (Inspection, error) {

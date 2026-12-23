@@ -79,8 +79,14 @@ func InstallLaunchAgent(ctx context.Context, res ir.Resource, runner Runner) err
 			return err
 		}
 	}
-	_, err = RequireSuccess(ctx, runner, "launchctl", []string{"kickstart", domain + "/" + res.Label}, RunOptions{})
-	return err
+	target := domain + "/" + res.Label
+	if _, err := RequireSuccess(ctx, runner, "launchctl", []string{"kickstart", target}, RunOptions{}); err != nil {
+		return err
+	}
+	if res.KeepAlive != nil && *res.KeepAlive {
+		return waitForLaunchdRunning(ctx, target, runner)
+	}
+	return nil
 }
 
 // RemoveLaunchAgent unloads and deletes an unchanged LaunchAgent plist.

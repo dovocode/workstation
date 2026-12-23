@@ -40,6 +40,7 @@ type statusJSON struct {
 		URL       string `json:"url"`
 		Connected bool   `json:"connected"`
 	} `json:"management"`
+	CLIVersion    string `json:"cliVersion"`
 	DaemonVersion string `json:"daemonVersion"`
 	NetBirdIP     string `json:"netbirdIp"`
 	FQDN          string `json:"fqdn"`
@@ -143,10 +144,25 @@ func isConnected(ctx context.Context, bin string, p Payload, runner resources.Ru
 	if !st.Management.Connected {
 		return false, "peer is not connected to management server"
 	}
+	if st.CLIVersion != "" && st.DaemonVersion != "" && st.CLIVersion != st.DaemonVersion {
+		return false, fmt.Sprintf("daemon version %s differs from CLI version %s", st.DaemonVersion, st.CLIVersion)
+	}
 	if p.ManagementURL != "" && !sameURL(st.Management.URL, p.ManagementURL) {
 		return false, fmt.Sprintf("connected management URL %q differs from %q", st.Management.URL, p.ManagementURL)
 	}
 	return true, ""
+}
+
+func hasDaemonVersionMismatch(ctx context.Context, bin string, runner resources.Runner) bool {
+	res, err := runner.Run(ctx, bin, []string{"status", "--json"}, resources.RunOptions{})
+	if err != nil || res.ExitCode != 0 {
+		return false
+	}
+	var st statusJSON
+	if err := json.Unmarshal([]byte(res.Stdout), &st); err != nil {
+		return false
+	}
+	return st.CLIVersion != "" && st.DaemonVersion != "" && st.CLIVersion != st.DaemonVersion
 }
 
 func ensureSetup(ctx context.Context, bin string, p Payload, interactive bool, runner resources.Runner, stdout io.Writer) error {
@@ -163,6 +179,10 @@ func ensureSetup(ctx context.Context, bin string, p Payload, interactive bool, r
 				return fmt.Errorf("netbird service install: %w", err)
 			}
 			if _, err := resources.RequireSuccess(ctx, runner, bin, []string{"service", "start"}, resources.RunOptions{}); err != nil {
+				return err
+			}
+		} else if hasDaemonVersionMismatch(ctx, bin, runner) {
+			if _, err := resources.RequireSuccess(ctx, runner, bin, []string{"service", "restart"}, resources.RunOptions{}); err != nil {
 				return err
 			}
 		}
@@ -273,7 +293,10 @@ func binaryAvailable(ctx context.Context, bin string, runner resources.Runner) b
 
 func installNetBird(ctx context.Context, runner resources.Runner) error {
 	if runtime.GOOS == "darwin" {
-		_, err := resources.RequireSuccess(ctx, runner, "brew", []string{"install", "netbird"}, resources.RunOptions{StreamOutput: true})
+		if _, err := resources.RequireSuccess(ctx, runner, "brew", []string{"tap", "netbirdio/tap"}, resources.RunOptions{StreamOutput: true}); err != nil {
+			return err
+		}
+		_, err := resources.RequireSuccess(ctx, runner, "brew", []string{"install", "netbirdio/tap/netbird"}, resources.RunOptions{StreamOutput: true})
 		return err
 	}
 	_, err := resources.RequireSuccess(ctx, runner, "/bin/sh", []string{"-c", "curl -fsSL https://pkgs.netbird.io/install.sh | sh"}, resources.RunOptions{StreamOutput: true})

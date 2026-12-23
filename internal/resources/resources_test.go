@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dovocode/workstation/internal/ir"
 )
@@ -440,4 +441,116 @@ func TestHashSourceLegacyTSAndMatchRecordedCustomToolHash(t *testing.T) {
 	if res := MatchRecordedCustomToolHash(editedDesired, recorded, recordedFP); res.SourceHash != editedDesired.SourceHash {
 		t.Fatalf("expected edited source tree to keep new canonical hash, got %s", res.SourceHash)
 	}
+}
+
+func TestInstallProvisionLaunchdWaitsForRunningState(t *testing.T) {
+	origInterval := launchdPollInterval
+	origAttempts := launchdPollMaxAttempts
+	launchdPollInterval = time.Millisecond
+	launchdPollMaxAttempts = 6
+	t.Cleanup(func() {
+		launchdPollInterval = origInterval
+		launchdPollMaxAttempts = origAttempts
+	})
+
+	dir := t.TempDir()
+	plistPath := filepath.Join(dir, "io.netbird.client.plist")
+	if err := os.WriteFile(plistPath, []byte("<plist/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	optSession := true
+	res := ir.Resource{
+		Kind: ir.KindProvision,
+		Name: "netbird-ui",
+		Operation: &ir.ProvisionOperation{
+			Type:            "service",
+			Manager:         "launchd",
+			Scope:           "user",
+			Name:            "io.netbird.client",
+			Plist:           plistPath,
+			OptionalSession: &optSession,
+		},
+	}
+
+	t.Run("polls until launchd transitions to running after kickstart", func(t *testing.T) {
+		kickstarted := false
+		printsAfterKickstart := 0
+		runner := &FakeRunner{
+			Handler: func(_ context.Context, cmd string, args []string, _ RunOptions) (CommandResult, error) {
+				if cmd != "launchctl" {
+					return CommandResult{ExitCode: 1, Stderr: "unexpected cmd"}, nil
+				}
+				switch args[0] {
+				case "print":
+					if strings.Count(args[1], "/") == 1 {
+						return CommandResult{ExitCode: 0, Stdout: "gui session"}, nil
+					}
+					if !kickstarted {
+						return CommandResult{ExitCode: 0, Stdout: "state = running\n"}, nil
+					}
+					printsAfterKickstart++
+					if printsAfterKickstart < 4 {
+						return CommandResult{ExitCode: 0, Stdout: "state = not running\n"}, nil
+					}
+					return CommandResult{ExitCode: 0, Stdout: "state = running\n"}, nil
+				case "kickstart":
+					kickstarted = true
+					return CommandResult{ExitCode: 0}, nil
+				default:
+					return CommandResult{ExitCode: 1, Stderr: "unexpected args"}, nil
+				}
+			},
+		}
+
+		insp, err := InstallProvision(context.Background(), res, runner)
+		if err != nil {
+			t.Fatalf("expected InstallProvision to succeed after launchd converges, got err=%v", err)
+		}
+		if !insp.Matches {
+			t.Fatalf("expected converged inspection, got %+v", insp)
+		}
+		if printsAfterKickstart < 4 {
+			t.Fatalf("expected polling until running state, printsAfterKickstart=%d", printsAfterKickstart)
+		}
+	})
+
+	t.Run("fails verification when service never reaches running state", func(t *testing.T) {
+		runner := &FakeRunner{
+			Handler: func(_ context.Context, cmd string, args []string, _ RunOptions) (CommandResult, error) {
+				if cmd == "launchctl" && args[0] == "print" && strings.Count(args[1], "/") == 1 {
+					return CommandResult{ExitCode: 0, Stdout: "gui session"}, nil
+				}
+				if cmd == "launchctl" && args[0] == "print" {
+					return CommandResult{ExitCode: 0, Stdout: "state = not running\n"}, nil
+				}
+				return CommandResult{ExitCode: 0}, nil
+			},
+		}
+
+		_, err := InstallProvision(context.Background(), res, runner)
+		if err == nil || !strings.Contains(err.Error(), "setup verification failed: netbird-ui") {
+			t.Fatalf("expected setup verification failure, got %v", err)
+		}
+	})
+
+	t.Run("skips optional_session launchd service when GUI session is absent", func(t *testing.T) {
+		mutated := false
+		runner := &FakeRunner{
+			Handler: func(_ context.Context, cmd string, args []string, _ RunOptions) (CommandResult, error) {
+				if cmd == "launchctl" && args[0] == "print" && strings.Count(args[1], "/") == 1 {
+					return CommandResult{ExitCode: 113, Stderr: "Could not find domain"}, nil
+				}
+				mutated = true
+				return CommandResult{ExitCode: 1}, nil
+			},
+		}
+
+		insp, err := InstallProvision(context.Background(), res, runner)
+		if err != nil || !insp.Matches {
+			t.Fatalf("expected optional_session service to skip cleanly without GUI session, insp=%+v err=%v", insp, err)
+		}
+		if mutated {
+			t.Fatal("expected no kickstart/bootstrap call when optional_session GUI domain is absent")
+		}
+	})
 }
