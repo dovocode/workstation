@@ -17,3 +17,4 @@ editors/vscode/*.vsix
 editors/zed/target/
 editors/zed/extension.wasm
 editors/zed/grammars/
+editors/zed/*.tar.gz

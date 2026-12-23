@@ -1,6 +1,6 @@
 id = "workstation"
 name = "Workstation"
-version = "0.8.5"
+version = "0.8.6"
 schema_version = 1
 authors = ["Dominic Vonk <dominic@dovocode.com>"]
 description = "Workstation DSL (.ws) syntax highlighting and language server support"

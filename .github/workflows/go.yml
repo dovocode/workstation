@@ -127,15 +127,20 @@ jobs:
           name: workstation-vscode-vsix
           path: editors/vscode/workstation-dsl-*.vsix
           if-no-files-found: error
-      - name: Test and compile Zed WASM extension
+      - name: Test, compile, and package Zed extension
         working-directory: editors/zed
         run: |
           rustup target add wasm32-wasip2
           cargo test
-          cargo build --target wasm32-wasip2 --release
+          bash ./package.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: workstation-zed-extension
+          path: editors/zed/workstation-zed-*.tar.gz
+          if-no-files-found: error
 
   release-go-binaries:
-    name: Publish Go binaries & VS Code extension
+    name: Publish Go binaries & editor extensions
     needs: [build-binaries, editors]
     if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/go-v'))
     runs-on: ubuntu-24.04
@@ -157,6 +162,7 @@ jobs:
           test -f release/workstation-darwin-x64
           test -f release/workstation-darwin-arm64
           ls release/workstation-dsl-*.vsix
+          ls release/workstation-zed-*.tar.gz
           chmod +x release/workstation-linux-* release/workstation-darwin-*
       - name: Create GitHub release or upload release artifacts
         env:
