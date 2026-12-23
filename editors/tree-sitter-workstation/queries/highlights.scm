@@ -108,7 +108,7 @@
 
 (call_expr
   function: (identifier) @function.builtin
-  (#any-of? @function.builtin "command_exists" "file_exists" "dir_exists" "empty"))
+  (#any-of? @function.builtin "command_exists" "file_exists" "dir_exists" "empty" "read_json" "read_toml"))
 
 (call_expr
   function: (identifier) @function)

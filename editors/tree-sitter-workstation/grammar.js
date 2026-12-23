@@ -15,6 +15,7 @@ const NAMED_RESOURCE_KINDS = [
   "git_repo",
   "llama_swap",
   "mcp_server",
+  "agent_tools",
   "ssh_config",
   "git_config",
   "netbird",

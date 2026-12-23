@@ -440,3 +440,189 @@ ext acme.widget "bad" {
 		t.Fatalf("Serve error: %v", err)
 	}
 }
+
+func TestLSPSubfileCompilesFromRootWorkstationWS(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "workstation"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "dotfiles"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "dotfiles", "auth.json"), []byte(`{"token":"abc"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	rootWS := `workstation "demo" {
+  managers {
+    darwin = brew
+    linux  = apt
+  }
+}
+import "./workstation/packages.ws"
+import "./workstation/ai.ws"
+import "./workstation/linux.ws" on linux
+`
+	packagesWS := `tools mise {
+  go = "latest"
+}
+`
+	aiWS := `let auth = read_json("dotfiles/auth.json")
+file json "~/.config/demo/auth.json" {
+  depends_on = ["package:mise:go"]
+  value      = { token = auth.token }
+}
+`
+	linuxWS := `systemd_service "demo" {
+  program = "/usr/bin/true"
+}
+`
+	standaloneWS := `file dotenv "~/.standalone.env" {
+  mode   = 600
+  values = { A = "1" }
+}
+`
+
+	rootPath := filepath.Join(dir, "workstation.ws")
+	packagesPath := filepath.Join(dir, "workstation", "packages.ws")
+	aiPath := filepath.Join(dir, "workstation", "ai.ws")
+	linuxPath := filepath.Join(dir, "workstation", "linux.ws")
+	standalonePath := filepath.Join(dir, "workstation", "standalone.ws")
+	for p, body := range map[string]string{
+		rootPath:       rootWS,
+		packagesPath:   packagesWS,
+		aiPath:         aiWS,
+		linuxPath:      linuxWS,
+		standalonePath: standaloneWS,
+	} {
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	srv := NewServer(Options{
+		Machine:  "studio",
+		Platform: ir.PlatformDarwin,
+		Home:     dir,
+		Version:  "0.8.8",
+	})
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan error, 1)
+	go func() {
+		done <- srv.Serve(context.Background(), inR, outW)
+		_ = outW.Close()
+	}()
+	reader := bufio.NewReader(outR)
+	send := func(msg any) {
+		t.Helper()
+		if err := writeMessage(inW, msg); err != nil {
+			t.Fatalf("writeMessage: %v", err)
+		}
+	}
+	readNext := func() rpcMessage {
+		t.Helper()
+		raw, err := readMessage(reader)
+		if err != nil {
+			t.Fatalf("readMessage: %v", err)
+		}
+		var m rpcMessage
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatalf("unmarshal: %v", err)
+		}
+		return m
+	}
+
+	send(map[string]any{
+		"jsonrpc": "2.0",
+		"id":      1,
+		"method":  "initialize",
+		"params":  map[string]any{"rootUri": pathToURI(dir)},
+	})
+	initResp := readNext()
+	rawInit, _ := json.Marshal(initResp.Result)
+	if !strings.Contains(string(rawInit), `"0.8.8"`) {
+		t.Fatalf("expected serverInfo.version 0.8.8, got %s", rawInit)
+	}
+
+	collectDiags := func(count int) map[string][]Diagnostic {
+		out := make(map[string][]Diagnostic, count)
+		for i := 0; i < count; i++ {
+			notif := readNext()
+			if notif.Method != "textDocument/publishDiagnostics" {
+				t.Fatalf("expected publishDiagnostics, got %q", notif.Method)
+			}
+			var p struct {
+				URI         string       `json:"uri"`
+				Diagnostics []Diagnostic `json:"diagnostics"`
+			}
+			_ = json.Unmarshal(notif.Params, &p)
+			out[uriToPath(p.URI)] = p.Diagnostics
+		}
+		return out
+	}
+
+	// 1. Opening workstation/ai.ws compiles via root workstation.ws -> 0 diagnostics across all 4 project files.
+	send(map[string]any{
+		"jsonrpc": "2.0",
+		"method":  "textDocument/didOpen",
+		"params": map[string]any{
+			"textDocument": map[string]any{"uri": pathToURI(aiPath), "languageId": "workstation", "version": 1, "text": aiWS},
+		},
+	})
+	for file, diags := range collectDiags(4) {
+		if len(diags) != 0 {
+			t.Fatalf("expected 0 diagnostics for %s when opening ai.ws, got %+v", file, diags)
+		}
+	}
+
+	// 2. Opening platform-guarded workstation/linux.ws on darwin compiles via root workstation.ws -> 0 diagnostics.
+	send(map[string]any{
+		"jsonrpc": "2.0",
+		"method":  "textDocument/didOpen",
+		"params": map[string]any{
+			"textDocument": map[string]any{"uri": pathToURI(linuxPath), "languageId": "workstation", "version": 1, "text": linuxWS},
+		},
+	})
+	for file, diags := range collectDiags(4) {
+		if len(diags) != 0 {
+			t.Fatalf("expected 0 diagnostics for %s when opening linux.ws on darwin, got %+v", file, diags)
+		}
+	}
+
+	// 3. Introducing a real error in workstation/ai.ws reports it on ai.ws via live in-memory buffer.
+	brokenAI := aiWS + "file dotenv \"~/.bad.env\" {\n  mode = 600\n  values = { A = \"1\" }\n}\n"
+	send(map[string]any{
+		"jsonrpc": "2.0",
+		"method":  "textDocument/didChange",
+		"params": map[string]any{
+			"textDocument":   map[string]any{"uri": pathToURI(aiPath), "version": 2},
+			"contentChanges": []map[string]any{{"text": brokenAI}},
+		},
+	})
+	diagsAfterEdit := collectDiags(4)
+	if len(diagsAfterEdit[aiPath]) == 0 || diagsAfterEdit[aiPath][0].Code != "E2093" {
+		t.Fatalf("expected E2093 on ai.ws after live edit, got %+v", diagsAfterEdit)
+	}
+
+	// 4. Standalone .ws file not imported by workstation.ws still compiles on its own and reports its error.
+	send(map[string]any{
+		"jsonrpc": "2.0",
+		"method":  "textDocument/didOpen",
+		"params": map[string]any{
+			"textDocument": map[string]any{"uri": pathToURI(standalonePath), "languageId": "workstation", "version": 1, "text": standaloneWS},
+		},
+	})
+	standaloneDiags := collectDiags(3) // standalone.ws + cleared non-open root/packages files
+	if len(standaloneDiags[standalonePath]) == 0 || standaloneDiags[standalonePath][0].Code != "E2093" {
+		t.Fatalf("expected E2093 on standalone.ws, got %+v", standaloneDiags)
+	}
+
+	send(map[string]any{"jsonrpc": "2.0", "id": 2, "method": "shutdown"})
+	_ = readNext()
+	send(map[string]any{"jsonrpc": "2.0", "method": "exit"})
+	_ = inW.Close()
+	if err := <-done; err != nil {
+		t.Fatalf("Serve error: %v", err)
+	}
+}

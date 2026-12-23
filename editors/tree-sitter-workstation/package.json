@@ -1,6 +1,6 @@
 {
   "name": "tree-sitter-workstation",
-  "version": "0.8.7",
+  "version": "0.8.8",
   "description": "Tree-sitter grammar for the Workstation DSL (.ws)",
   "license": "MIT",
   "private": true,

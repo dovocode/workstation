@@ -28,6 +28,7 @@ type Options struct {
 	Platform ir.Platform
 	Home     string
 	CacheDir string
+	Version  string
 }
 
 // Server implements a Language Server Protocol 3.17 server for Workstation `.ws` files.
@@ -36,6 +37,8 @@ type Server struct {
 
 	mu             sync.RWMutex
 	docs           map[string]string // clean file path -> text
+	docRoots       map[string]string // clean file path -> resolved root workstation.ws path
+	workspaceRoots []string          // clean workspace folder roots from initialize
 	publishedFiles map[string]bool   // clean file paths with active diagnostics
 	shutdown       bool
 
@@ -64,9 +67,13 @@ func NewServer(opts Options) *Server {
 			opts.Platform = ir.PlatformDarwin
 		}
 	}
+	if opts.Version == "" {
+		opts.Version = "dev"
+	}
 	return &Server{
 		opts:           opts,
 		docs:           make(map[string]string),
+		docRoots:       make(map[string]string),
 		publishedFiles: make(map[string]bool),
 	}
 }
@@ -134,6 +141,29 @@ func (s *Server) notify(method string, params any) {
 func (s *Server) handleMessage(req *rpcMessage) {
 	switch req.Method {
 	case "initialize":
+		var params struct {
+			RootURI          string `json:"rootUri"`
+			RootPath         string `json:"rootPath"`
+			WorkspaceFolders []struct {
+				URI string `json:"uri"`
+			} `json:"workspaceFolders"`
+		}
+		if json.Unmarshal(req.Params, &params) == nil {
+			var roots []string
+			for _, f := range params.WorkspaceFolders {
+				if f.URI != "" {
+					roots = appendUniquePath(roots, uriToPath(f.URI))
+				}
+			}
+			if params.RootURI != "" {
+				roots = appendUniquePath(roots, uriToPath(params.RootURI))
+			} else if params.RootPath != "" {
+				roots = appendUniquePath(roots, filepath.Clean(params.RootPath))
+			}
+			s.mu.Lock()
+			s.workspaceRoots = roots
+			s.mu.Unlock()
+		}
 		s.reply(req.ID, map[string]any{
 			"capabilities": map[string]any{
 				"textDocumentSync":           1, // Full sync
@@ -147,12 +177,46 @@ func (s *Server) handleMessage(req *rpcMessage) {
 			},
 			"serverInfo": map[string]any{
 				"name":    "workstation-lsp",
-				"version": "0.8.5",
+				"version": s.opts.Version,
 			},
 		}, nil)
 
 	case "initialized":
 		// no-op notification
+
+	case "workspace/didChangeWorkspaceFolders":
+		var params struct {
+			Event struct {
+				Added []struct {
+					URI string `json:"uri"`
+				} `json:"added"`
+				Removed []struct {
+					URI string `json:"uri"`
+				} `json:"removed"`
+			} `json:"event"`
+		}
+		if json.Unmarshal(req.Params, &params) == nil {
+			s.mu.Lock()
+			removed := make(map[string]bool, len(params.Event.Removed))
+			for _, f := range params.Event.Removed {
+				if f.URI != "" {
+					removed[uriToPath(f.URI)] = true
+				}
+			}
+			kept := s.workspaceRoots[:0]
+			for _, r := range s.workspaceRoots {
+				if !removed[r] {
+					kept = append(kept, r)
+				}
+			}
+			for _, f := range params.Event.Added {
+				if f.URI != "" {
+					kept = appendUniquePath(kept, uriToPath(f.URI))
+				}
+			}
+			s.workspaceRoots = kept
+			s.mu.Unlock()
+		}
 
 	case "shutdown":
 		s.mu.Lock()
@@ -212,14 +276,31 @@ func (s *Server) handleMessage(req *rpcMessage) {
 		}
 		if json.Unmarshal(req.Params, &params) == nil {
 			path := uriToPath(params.TextDocument.URI)
+			var siblingOpen string
 			s.mu.Lock()
+			prevRoot := s.docRoots[path]
 			delete(s.docs, path)
-			delete(s.publishedFiles, path)
+			delete(s.docRoots, path)
+			if prevRoot != "" {
+				for openDoc, root := range s.docRoots {
+					if root == prevRoot {
+						siblingOpen = openDoc
+						break
+					}
+				}
+			}
+			if siblingOpen == "" {
+				delete(s.publishedFiles, path)
+			}
 			s.mu.Unlock()
-			s.notify("textDocument/publishDiagnostics", map[string]any{
-				"uri":         params.TextDocument.URI,
-				"diagnostics": []Diagnostic{},
-			})
+			if siblingOpen != "" {
+				s.publishDiagnosticsFor(siblingOpen)
+			} else {
+				s.notify("textDocument/publishDiagnostics", map[string]any{
+					"uri":         params.TextDocument.URI,
+					"diagnostics": []Diagnostic{},
+				})
+			}
 		}
 
 	case "textDocument/formatting":
@@ -321,7 +402,7 @@ func (s *Server) handleMessage(req *rpcMessage) {
 			s.reply(req.ID, nil, nil)
 			return
 		}
-		s.reply(req.ID, computeDefinition(path, text, params.Position, s.offlineFetcher(path)), nil)
+		s.reply(req.ID, computeDefinition(path, text, params.Position, s.offlineFetcher(s.rootFor(path))), nil)
 
 	default:
 		if req.ID != nil {
@@ -363,7 +444,72 @@ func (s *Server) offlineFetcher(entryPath string) *remote.Fetcher {
 	})
 }
 
-func (s *Server) publishDiagnosticsFor(entryPath string) {
+func (s *Server) rootFor(path string) string {
+	clean := filepath.Clean(path)
+	s.mu.RLock()
+	root := s.docRoots[clean]
+	s.mu.RUnlock()
+	if root != "" {
+		return root
+	}
+	return clean
+}
+
+func (s *Server) fileExists(path string) bool {
+	clean := filepath.Clean(path)
+	s.mu.RLock()
+	_, open := s.docs[clean]
+	s.mu.RUnlock()
+	if open {
+		return true
+	}
+	info, err := os.Stat(clean)
+	return err == nil && !info.IsDir()
+}
+
+func (s *Server) findCandidateRoots(cleanOpen string) []string {
+	if filepath.Base(cleanOpen) == "workstation.ws" {
+		return []string{cleanOpen}
+	}
+	s.mu.RLock()
+	wsRoots := append([]string(nil), s.workspaceRoots...)
+	s.mu.RUnlock()
+
+	wsRootSet := make(map[string]bool, len(wsRoots))
+	for _, r := range wsRoots {
+		wsRootSet[filepath.Clean(r)] = true
+	}
+
+	var candidates []string
+	dir := filepath.Dir(cleanOpen)
+	home := filepath.Clean(s.opts.Home)
+	for depth := 0; depth < 16; depth++ {
+		cand := filepath.Join(dir, "workstation.ws")
+		if s.fileExists(cand) {
+			candidates = appendUniquePath(candidates, cand)
+		}
+		if wsRootSet[dir] || hasGitMarker(dir) || (home != "" && dir == home) {
+			break
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+
+	for _, r := range wsRoots {
+		if isWithinDir(cleanOpen, r) {
+			cand := filepath.Join(r, "workstation.ws")
+			if s.fileExists(cand) {
+				candidates = appendUniquePath(candidates, cand)
+			}
+		}
+	}
+	return candidates
+}
+
+func (s *Server) compileEntry(entryPath string) *compiler.Result {
 	cleanEntry := filepath.Clean(entryPath)
 	irCtx := ir.Context{
 		Machine:   s.opts.Machine,
@@ -376,7 +522,7 @@ func (s *Server) publishDiagnosticsFor(entryPath string) {
 	}
 	fetcher := s.offlineFetcher(cleanEntry)
 	extCacheDir := extensions.DefaultSchemaCacheDir(s.opts.Home)
-	res := compiler.CompileFile(cleanEntry, irCtx, compiler.Options{
+	return compiler.CompileFile(cleanEntry, irCtx, compiler.Options{
 		ReadFile: func(p string) ([]byte, error) {
 			cp := filepath.Clean(p)
 			s.mu.RLock()
@@ -390,9 +536,26 @@ func (s *Server) publishDiagnosticsFor(entryPath string) {
 		ReadRemote:       fetcher.ReadRemote,
 		ExtensionSchemas: extensions.LoadAllCachedSchemas(extCacheDir),
 	})
+}
+
+func (s *Server) compileForFile(openPath string) (string, *compiler.Result) {
+	cleanOpen := filepath.Clean(openPath)
+	for _, cand := range s.findCandidateRoots(cleanOpen) {
+		res := s.compileEntry(cand)
+		if cand == cleanOpen || sourcesContain(res.Sources, cleanOpen) {
+			return cand, res
+		}
+	}
+	return cleanOpen, s.compileEntry(cleanOpen)
+}
+
+func (s *Server) publishDiagnosticsFor(openPath string) {
+	cleanOpen := filepath.Clean(openPath)
+	cleanEntry, res := s.compileForFile(cleanOpen)
 
 	byFile := map[string][]Diagnostic{
 		cleanEntry: {},
+		cleanOpen:  {},
 	}
 	for srcFile := range res.Sources {
 		if remote.IsRemote(srcFile) {
@@ -425,6 +588,9 @@ func (s *Server) publishDiagnosticsFor(entryPath string) {
 	}
 
 	s.mu.Lock()
+	if _, open := s.docs[cleanOpen]; open {
+		s.docRoots[cleanOpen] = cleanEntry
+	}
 	for prev := range s.publishedFiles {
 		if _, ok := byFile[prev]; !ok {
 			// Leave other open independent files untouched; only clear if not open.
@@ -445,6 +611,52 @@ func (s *Server) publishDiagnosticsFor(entryPath string) {
 			"diagnostics": diags,
 		})
 	}
+}
+
+func appendUniquePath(paths []string, candidate string) []string {
+	clean := filepath.Clean(candidate)
+	if clean == "" || clean == "." {
+		return paths
+	}
+	for _, existing := range paths {
+		if existing == clean {
+			return paths
+		}
+	}
+	return append(paths, clean)
+}
+
+func hasGitMarker(dir string) bool {
+	_, err := os.Stat(filepath.Join(dir, ".git"))
+	return err == nil
+}
+
+func isWithinDir(path, root string) bool {
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(path))
+	if err != nil {
+		return false
+	}
+	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+}
+
+func sourcesContain(sources map[string]string, target string) bool {
+	cleanTarget := filepath.Clean(target)
+	if _, ok := sources[cleanTarget]; ok {
+		return true
+	}
+	realTarget, err := filepath.EvalSymlinks(cleanTarget)
+	if err != nil {
+		return false
+	}
+	for src := range sources {
+		if remote.IsRemote(src) {
+			continue
+		}
+		if realSrc, err := filepath.EvalSymlinks(src); err == nil && realSrc == realTarget {
+			return true
+		}
+	}
+	return false
 }
 
 func spanToRange(sp diag.Span) Range {

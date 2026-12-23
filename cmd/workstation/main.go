@@ -34,7 +34,7 @@ import (
 	"github.com/dovocode/workstation/internal/selfupdate"
 )
 
-var version = "0.8.7"
+var version = "0.8.8"
 
 const defaultConfigFile = "workstation.ws"
 
@@ -116,6 +116,7 @@ func runCLI(ctx context.Context, args []string, deps cliDeps) int {
 		srv := lsp.NewServer(lsp.Options{
 			Machine:  opts.Machine,
 			Platform: plat,
+			Version:  version,
 		})
 		if err := srv.Serve(ctx, os.Stdin, deps.Stdout); err != nil {
 			fmt.Fprintln(deps.Stderr, err)
