@@ -1,6 +1,6 @@
 {
   "name": "@dovocode/workstation",
-  "version": "0.7.3",
+  "version": "0.8.0",
   "description": "A stateful, programmable workstation configuration reconciler",
   "type": "module",
   "bin": {

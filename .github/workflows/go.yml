@@ -1,0 +1,135 @@
+name: Go build and test
+
+on:
+  push:
+    branches: [main]
+    tags: ["go-v*", "v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: go-build-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go vet ./...
+      - run: go test -race -timeout 60s ./...
+
+  build-binaries:
+    name: Build (${{ matrix.platform }}-${{ matrix.arch }})
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux
+            arch: x64
+            goos: linux
+            goarch: amd64
+          - platform: linux
+            arch: arm64
+            goos: linux
+            goarch: arm64
+          - platform: darwin
+            arch: x64
+            goos: darwin
+            goarch: amd64
+          - platform: darwin
+            arch: arm64
+            goos: darwin
+            goarch: arm64
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Cross-compile static binary
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          version="${GITHUB_REF_NAME#go-}"
+          version="${version#v}"
+          if [[ "$GITHUB_REF_TYPE" != "tag" ]]; then
+            version="0.8.0-dev+${GITHUB_SHA::7}"
+          fi
+          mkdir -p dist/go-bin
+          go build -trimpath -ldflags "-s -w -X main.version=${version}" \
+            -o "dist/go-bin/workstation-${{ matrix.platform }}-${{ matrix.arch }}" \
+            ./cmd/workstation
+      - name: Smoke-test Linux x64 binary
+        if: matrix.platform == 'linux' && matrix.arch == 'x64'
+        run: |
+          bin="$PWD/dist/go-bin/workstation-linux-x64"
+          "$bin" --version
+          "$bin" --help
+          cfg="$RUNNER_TEMP/go-smoke/workstation.ws"
+          "$bin" init --config "$cfg"
+          "$bin" fmt --check "$cfg"
+          "$bin" check --config "$cfg"
+          "$bin" --config "$cfg" --list-tasks
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: workstation-${{ matrix.platform }}-${{ matrix.arch }}
+          path: dist/go-bin/workstation-${{ matrix.platform }}-${{ matrix.arch }}
+          if-no-files-found: error
+
+  release-go-binaries:
+    name: Publish Go binaries
+    needs: build-binaries
+    if: github.event_name == 'push' && (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/go-v'))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: workstation-*
+          path: release
+          merge-multiple: true
+      - name: Verify Go binaries
+        run: |
+          test -f release/workstation-linux-x64
+          test -f release/workstation-linux-arm64
+          test -f release/workstation-darwin-x64
+          test -f release/workstation-darwin-arm64
+          chmod +x release/workstation-*
+      - name: Create GitHub release or upload Go binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          release_tag="$GITHUB_REF_NAME"
+          if gh release view "$release_tag" >/dev/null 2>&1; then
+            gh release upload "$release_tag" release/workstation-* --clobber
+          else
+            gh release create "$release_tag" release/workstation-* --verify-tag --generate-notes
+          fi
