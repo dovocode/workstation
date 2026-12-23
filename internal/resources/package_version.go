@@ -80,7 +80,7 @@ func resolveMiseVersion(ctx context.Context, res ir.Resource, runner Runner) (st
 		return selector, nil
 	}
 	spec := res.Name + "@" + selector
-	out, err := RequireSuccess(ctx, runner, "mise", []string{"latest", spec}, RunOptions{})
+	out, err := RequireSuccess(ctx, runner, "mise", []string{"latest", spec}, RunOptions{Environment: MiseRunEnvironment(ctx, runner)})
 	if err != nil {
 		return "", err
 	}

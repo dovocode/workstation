@@ -153,6 +153,11 @@ func fetchLatestRelease(ctx context.Context, client *http.Client, url string) (r
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "dovocode-workstation")
+	if strings.EqualFold(req.URL.Hostname(), "api.github.com") {
+		if tok := resources.ResolveGitHubToken(ctx); tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return releaseResponse{}, err

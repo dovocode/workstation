@@ -117,7 +117,10 @@ func PreparePackageInstallation(ctx context.Context, res ir.Resource, runner Run
 			Command: "mise",
 			Args:    []string{"install"},
 			Targets: []string{res.Name + "@" + ver},
-			Options: RunOptions{StreamOutput: true},
+			Options: RunOptions{
+				Environment:  MiseRunEnvironment(ctx, runner),
+				StreamOutput: true,
+			},
 		}, nil
 	case ir.ManagerDnf, ir.ManagerYum:
 		return PrepareRpmPackage(ctx, res, runner, &before)
