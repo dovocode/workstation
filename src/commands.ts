@@ -10,6 +10,7 @@ export const commands = {
   history: { usage: "history", description: "List recovery snapshot IDs" },
   rollback: { usage: "rollback RUN", description: "Preview file or pinned mise restoration; --apply executes" },
   lock: { usage: "lock update [IDs]", description: "Refresh package pins without installation" },
+  "export-ws": { usage: "export-ws [--output PATH]", description: "Export the resolved configuration to Workstation .ws DSL" },
   update: { usage: "update", description: "Update Workstation itself" },
 } as const;
 

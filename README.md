@@ -139,6 +139,35 @@ owning project or package manager. There is no fallback to a global npm install.
 `workstation build` performs the complete lock, manifest, plan, and reconciliation
 flow. Running `workstation` without a command displays help.
 
+## Go variant & `.ws` DSL
+
+This repository also includes a full-parity Go implementation (`cmd/workstation`)
+using a declarative, statically typed `.ws` configuration language (`workstation.ws`)
+with a built-in formatter (`workstation fmt`), static checker (`workstation check`),
+and Language Server Protocol server (`workstation lsp`).
+
+```sh
+# Build the static Go binary (Go 1.24+)
+go build -o ./workstation ./cmd/workstation
+
+# Export an existing workstation.config.ts to workstation.ws
+node dist/cli.js export-ws --output workstation.ws
+
+# Format, validate, and preview the plan
+./workstation fmt --write workstation.ws
+./workstation check --config workstation.ws
+./workstation plan --config workstation.ws
+
+# Or load a remote .ws file directly (or via `import "..."` inside workstation.ws)
+./workstation check --config github:owner/repo/workstation.ws@v1.0.0
+./workstation lock update --config workstation.ws   # pins packages + remote .ws SHA-256s
+```
+
+- [Workstation DSL (`.ws`) specification](docs/dsl-spec.md)
+- [Parameterized `.ws` modules, external extensions, and the Go SDK (`pkg/workstation`)](docs/extensions.md)
+- [Migrating from `workstation.config.ts` to `workstation.ws`](docs/migration-to-ws.md)
+- [VS Code, Neovim, and Helix editor support](editors/vscode/README.md)
+
 ## Managed setup
 
 See [managed setup, shell activation and interruption recovery](docs/managed-setup.md).

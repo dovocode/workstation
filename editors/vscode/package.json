@@ -1,0 +1,52 @@
+{
+  "name": "workstation-dsl",
+  "displayName": "Workstation DSL (.ws)",
+  "description": "Syntax highlighting, language configuration, and LSP integration for Workstation (.ws) configuration files",
+  "version": "0.8.0",
+  "publisher": "dovocode",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Formatters",
+    "Linters"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "workstation",
+        "aliases": [
+          "Workstation",
+          "workstation",
+          "ws"
+        ],
+        "extensions": [
+          ".ws"
+        ],
+        "filenames": [
+          "workstation.ws"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "workstation",
+        "scopeName": "source.workstation",
+        "path": "./syntaxes/workstation.tmLanguage.json"
+      }
+    ],
+    "configuration": {
+      "title": "Workstation DSL",
+      "properties": {
+        "workstation.executablePath": {
+          "type": "string",
+          "default": "workstation",
+          "description": "Path to the workstation executable used to run `workstation lsp`."
+        }
+      }
+    }
+  }
+}

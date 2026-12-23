@@ -48,6 +48,8 @@ export type {
   ShellValue,
 } from "./api/shell.js";
 export { loadConfig, resolveConfig, findConfig, fingerprint, resourceId } from "./config/load.js";
+export { exportWorkstationDsl } from "./config/export-ws.js";
+export type { ExportWsOptions } from "./config/export-ws.js";
 export { manifestPath, readManifest, writeManifest } from "./persistence/manifest.js";
 export { lockConfig, lockPath } from "./persistence/lock.js";
 export type { LockedConfigResult, LockOptions } from "./persistence/lock.js";

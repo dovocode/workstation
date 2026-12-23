@@ -1,0 +1,160 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Workstation DSL",
+  "scopeName": "source.workstation",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#numbers" },
+    { "include": "#constants" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#namespaces" },
+    { "include": "#shell-directives" },
+    { "include": "#enums" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.workstation",
+          "match": "//.*$"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.workstation",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            { "include": "#interpolation" },
+            { "include": "#escapes" }
+          ]
+        },
+        {
+          "name": "string.quoted.double.workstation",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "include": "#interpolation" },
+            { "include": "#escapes" }
+          ]
+        }
+      ]
+    },
+    "interpolation": {
+      "name": "meta.embedded.expression.workstation",
+      "begin": "\\$\\{",
+      "beginCaptures": {
+        "0": { "name": "punctuation.section.interpolation.begin.workstation" }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": { "name": "punctuation.section.interpolation.end.workstation" }
+      },
+      "patterns": [
+        { "include": "#namespaces" },
+        { "include": "#operators" }
+      ]
+    },
+    "escapes": {
+      "name": "constant.character.escape.workstation",
+      "match": "\\\\([\"\\\\nrt0$]|u\\{[0-9a-fA-F]+\\})"
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.octal.workstation",
+          "match": "\\b0o[0-7]+\\b"
+        },
+        {
+          "name": "constant.numeric.integer.workstation",
+          "match": "\\b-?[0-9]+\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.workstation",
+          "match": "\\b(true|false)\\b"
+        },
+        {
+          "name": "constant.language.null.workstation",
+          "match": "\\bnull\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.workstation",
+          "match": "\\b(import|use|with|on|when|if|and|or|not)\\b"
+        },
+        {
+          "name": "storage.modifier.workstation",
+          "match": "\\b(let|param|override)\\b"
+        },
+        {
+          "name": "keyword.declaration.workstation",
+          "match": "\\b(workstation|extension|ext|tools|editor_extensions|download|git_repo|file|shell|symlink|custom_tool|launch_agent|systemd_service|provision|llama_swap|mcp_server|ssh_config|git_config|netbird|tailscale|lima|firecracker|microsandbox|microvm|android_emulator|ios_simulator|npm_health|task|alias|after_apply)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.workstation",
+          "match": "\\b(string|int|octal|bool|any|list|map)\\b"
+        }
+      ]
+    },
+    "namespaces": {
+      "patterns": [
+        {
+          "name": "support.class.namespace.workstation",
+          "match": "\\b(ctx|sh|secret|docker|sbx|cua|microsandbox)\\b(?=\\.)"
+        },
+        {
+          "name": "support.function.builtin.workstation",
+          "match": "\\b(command_exists|file_exists|dir_exists|empty)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "shell-directives": {
+      "patterns": [
+        {
+          "name": "support.function.shell.workstation",
+          "match": "\\b(prepend_path|keep_path_first|export|assign|unset|eval|source|setopt|raw)\\b"
+        }
+      ]
+    },
+    "enums": {
+      "patterns": [
+        {
+          "name": "constant.language.enum.workstation",
+          "match": "\\b(darwin|linux|machine|system|mise|brew|brew_cask|apt|dnf|yum|pacman|flatpak|mas|dotenv|json|jsonc|toml|yaml|inject|zshenv|zprofile|zshrc|bashrc|bash_profile|profile|own|adopt|merge|overwrite|update|ignore|auto|user|xfs|ext4|btrfs|lz4|zstd|lzo|zlib|aarch64|x86_64|on_failure|always|no|inherit|ignore|left|right|middle|up|down|ps|logs|pull|check|brew_tap|apt_repository|copy_file|macos_default|macos_installer|linger|group_member|service|systemd|launchd|orb)\\b"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.arrow.workstation",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.logical.workstation",
+          "match": "&&|\\|\\||==|!=|!"
+        },
+        {
+          "name": "keyword.operator.assignment.workstation",
+          "match": "="
+        }
+      ]
+    }
+  }
+}

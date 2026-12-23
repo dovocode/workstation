@@ -2,6 +2,9 @@ import { buildConfiguration } from "../reconciliation/build.js";
 import { parseArguments, type Options } from "./arguments.js";
 import * as bundledApi from "../index.js";
 import { findConfig, loadConfig } from "../config/load.js";
+import { exportWorkstationDsl } from "../config/export-ws.js";
+import { writeFile, access } from "node:fs/promises";
+import { resolve } from "node:path";
 import { ProcessRunner } from "../resources/runner.js";
 import { lockConfig } from "../persistence/lock.js";
 import type { Action, ResolvedConfig, Runner } from "../api/types.js";
@@ -38,8 +41,13 @@ export async function runCli(args: readonly string[]): Promise<void> {
     console.log("No tools installed or setup applied. Built-in helpers work without dependencies; install @dovocode/workstation only for local editor types or a pinned library version.");
     return;
   }
+  if (options.task === "export-ws") {
+    await runExportWs(options);
+    return;
+  }
   const sourcePath = await findConfig(options.config);
-  if (!options.listTasks && !options.task) console.log(`Loading configuration: ${sourcePath}`);
+  const quiet = options.listTasks || Boolean(options.task);
+  if (!quiet) console.log(`Loading configuration: ${sourcePath}`);
   const sourceConfig = await loadConfig(sourcePath, options.machine, bundledApi);
   const runner = new ProcessRunner({ progress: !options.listTasks, verbose: options.verbose });
   if (options.task === "lock") {
@@ -145,6 +153,70 @@ async function runRollback(options: Options, sourceConfig: ResolvedConfig, runne
 async function showTasks(sourceConfig: ResolvedConfig): Promise<void> {
   for (const [name, task] of Object.entries(sourceConfig.tasks ?? {})) console.log(`${name}${task.description ? `  ${task.description}` : ""}`);
   for (const [name, target] of Object.entries(sourceConfig.aliases ?? {})) console.log(`${name} -> ${target}`);
+}
+
+/** Read a required option value from export-ws arguments. */
+function nextArgValue(args: readonly string[], index: number, flag: string, label: string): string {
+  const value = args[index + 1];
+  if (!value || value.startsWith("-")) throw new Error(`${flag} requires ${label}`);
+  return value;
+}
+
+/** Parse arguments passed to `workstation export-ws`. */
+function parseExportWsArgs(options: Options): {
+  configPath: string | undefined;
+  machine: string | undefined;
+  outputPath: string | undefined;
+  id: string | undefined;
+  force: boolean;
+  includeStateFile: boolean;
+} {
+  let configPath = options.config;
+  let machine = options.machine;
+  let outputPath: string | undefined;
+  let id: string | undefined;
+  let force = false;
+  let includeStateFile = false;
+  for (let i = 0; i < options.taskArgs.length; i += 1) {
+    const arg = options.taskArgs[i]!;
+    if (arg === "--config") {
+      configPath = nextArgValue(options.taskArgs, i++, arg, "a file path");
+    } else if (arg === "--machine") {
+      machine = nextArgValue(options.taskArgs, i++, arg, "a value");
+    } else if (arg === "--output" || arg === "-o") {
+      outputPath = resolve(nextArgValue(options.taskArgs, i++, arg, "a file path"));
+    } else if (arg === "--id") {
+      id = nextArgValue(options.taskArgs, i++, arg, "a value");
+    } else if (arg === "--force") {
+      force = true;
+    } else if (arg === "--include-state-file") {
+      includeStateFile = true;
+    } else {
+      throw new Error(`Unknown export-ws argument: ${arg}`);
+    }
+  }
+  return { configPath, machine, outputPath, id, force, includeStateFile };
+}
+
+/** Export the resolved TypeScript configuration to Workstation `.ws` DSL source. */
+async function runExportWs(options: Options): Promise<void> {
+  const parsed = parseExportWsArgs(options);
+  const sourcePath = await findConfig(parsed.configPath);
+  const sourceConfig = await loadConfig(sourcePath, parsed.machine, bundledApi);
+  const rendered = exportWorkstationDsl(sourceConfig, {
+    ...(parsed.id ? { id: parsed.id } : {}),
+    includeStateFile: parsed.includeStateFile,
+  });
+  if (!parsed.outputPath) {
+    process.stdout.write(rendered);
+    return;
+  }
+  if (!parsed.force && (await access(parsed.outputPath).then(() => true, () => false))) {
+    throw new Error(`Refusing to overwrite existing file: ${parsed.outputPath} (pass --force to overwrite)`);
+  }
+  await writeFile(parsed.outputPath, rendered, "utf8");
+  console.log(`Exported ${parsed.outputPath}`);
+  console.log(`Next: verify with 'workstation check --config ${parsed.outputPath}' and migrate local state with 'workstation migrate-state --config ${parsed.outputPath}'.`);
 }
 
 /** Handle the showPlan CLI operation independently of top-level dispatch. */
