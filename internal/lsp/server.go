@@ -147,7 +147,7 @@ func (s *Server) handleMessage(req *rpcMessage) {
 			},
 			"serverInfo": map[string]any{
 				"name":    "workstation-lsp",
-				"version": "0.8.2",
+				"version": "0.8.3",
 			},
 		}, nil)
 
