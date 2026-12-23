@@ -1,27 +1,56 @@
-# Workstation DSL (`.ws`) Editor Support
+# Workstation DSL (`.ws`) for VS Code
 
-This folder contains the TextMate grammar and language configuration for Workstation `.ws` files.
+Syntax highlighting, bracket/comment configuration, and Language Server Protocol (`workstation lsp`) integration for Workstation `.ws` configuration files.
 
-## Language Server (`workstation lsp`)
+## Features
 
-The Go `workstation` executable ships with a built-in Language Server Protocol server over stdio:
+- TextMate syntax highlighting (`source.workstation`) and language configuration for `.ws` files
+- Built-in LSP client launching `workstation lsp` over stdio:
+  - Real-time compiler diagnostics across `.ws` imports
+  - Canonical formatting (`workstation fmt`)
+  - Document outline symbols
+  - Hover docs for declarations, namespaces (`ctx.*`, `sh.*`, `docker.*`, `sbx.*`, `cua.*`), and local `let` bindings
+  - Context-aware completions
+  - Go to definition for `import`, `let`, and `alias` targets
+- Automatic binary discovery (`workstation.executablePath` -> `PATH` -> `~/.local/bin/workstation`, `/opt/homebrew/bin/workstation`, `/usr/local/bin/workstation`)
+- Commands:
+  - `Workstation: Restart Language Server`
+  - `Workstation: Show Language Server Output`
+
+## Install
+
+### From a GitHub Release `.vsix`
+
+Download `workstation-dsl-<version>.vsix` from the latest [GitHub Release](https://github.com/dovocode/workstation/releases) and install it:
 
 ```sh
-workstation lsp
+code --install-extension workstation-dsl-0.8.5.vsix
 ```
 
-Supported LSP features:
+(Works identically with Cursor, Windsurf, and VSCodium via `cursor --install-extension` / `codium --install-extension`.)
 
-- Real-time compiler diagnostics across `.ws` imports
-- Canonical formatting (`textDocument/formatting`)
-- Document outline symbols (`textDocument/documentSymbol`)
-- Hover docs for declarations, namespaces (`ctx.*`, `sh.*`, `docker.*`, `sbx.*`, `cua.*`), and local `let` bindings
-- Context-aware completions
-- Go to definition for `import`, `let`, and `alias` targets
+### Build and package locally
 
-## Editor configuration examples
+```sh
+cd editors/vscode
+pnpm install
+pnpm test
+NODE_ENV=production pnpm run package
+code --install-extension workstation-dsl-*.vsix
+```
 
-### Neovim (`nvim-lspconfig` / `vim.lsp.config`)
+## Settings
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `workstation.executablePath` | `"workstation"` | Path to the `workstation` CLI binary (supports `~/`). |
+| `workstation.serverArgs` | `["lsp"]` | Arguments passed to the `workstation` binary. |
+| `workstation.trace.server` | `"off"` | LSP message trace verbosity (`off`, `messages`, `verbose`). |
+
+## Other editors
+
+- **Zed**: See [editors/zed/README.md](../zed/README.md) (uses the Tree-sitter grammar in [editors/tree-sitter-workstation](../tree-sitter-workstation)).
+- **Neovim (`vim.lsp.config`)**:
 
 ```lua
 vim.lsp.config("workstation", {
@@ -32,7 +61,7 @@ vim.lsp.config("workstation", {
 vim.lsp.enable("workstation")
 ```
 
-### Helix (`languages.toml`)
+- **Helix (`languages.toml`)**:
 
 ```toml
 [[language]]
@@ -45,7 +74,3 @@ language-servers = ["workstation-lsp"]
 command = "workstation"
 args = ["lsp"]
 ```
-
-### VS Code
-
-Copy or symlink `editors/vscode` into `~/.vscode/extensions/dovocode.workstation-dsl` for immediate `.ws` syntax highlighting and bracket/comment configuration.

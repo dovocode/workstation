@@ -5,6 +5,22 @@
   "version": "0.8.5",
   "publisher": "dovocode",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dovocode/workstation.git",
+    "directory": "editors/vscode"
+  },
+  "homepage": "https://github.com/dovocode/workstation/tree/main/editors/vscode",
+  "bugs": {
+    "url": "https://github.com/dovocode/workstation/issues"
+  },
+  "keywords": [
+    "workstation",
+    "ws",
+    "dsl",
+    "dotfiles",
+    "lsp"
+  ],
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -13,6 +29,17 @@
     "Formatters",
     "Linters"
   ],
+  "activationEvents": [
+    "onLanguage:workstation"
+  ],
+  "main": "./dist/extension.js",
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --test test/extension.test.mjs",
+    "vscode:prepublish": "npm run build",
+    "package": "npm run build && vsce package --no-dependencies"
+  },
   "contributes": {
     "languages": [
       {
@@ -38,6 +65,18 @@
         "path": "./syntaxes/workstation.tmLanguage.json"
       }
     ],
+    "commands": [
+      {
+        "command": "workstation.restartServer",
+        "title": "Restart Language Server",
+        "category": "Workstation"
+      },
+      {
+        "command": "workstation.showOutput",
+        "title": "Show Language Server Output",
+        "category": "Workstation"
+      }
+    ],
     "configuration": {
       "title": "Workstation DSL",
       "properties": {
@@ -45,8 +84,38 @@
           "type": "string",
           "default": "workstation",
           "description": "Path to the workstation executable used to run `workstation lsp`."
+        },
+        "workstation.serverArgs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "lsp"
+          ],
+          "description": "Arguments passed to the workstation executable to start the LSP server."
+        },
+        "workstation.trace.server": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Traces communication between VS Code and the Workstation language server."
         }
       }
     }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.0",
+    "@types/vscode": "^1.85.0",
+    "@vscode/vsce": "^3.3.2",
+    "esbuild": "^0.25.4",
+    "typescript": "^5.9.2"
   }
 }

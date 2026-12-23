@@ -11,3 +11,9 @@ workstation.lock
 
 website/.docusaurus/
 website/static/api/
+
+editors/vscode/dist/
+editors/vscode/*.vsix
+editors/zed/target/
+editors/zed/extension.wasm
+editors/zed/grammars/

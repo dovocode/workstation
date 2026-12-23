@@ -1,0 +1,16 @@
+id = "workstation"
+name = "Workstation"
+version = "0.8.5"
+schema_version = 1
+authors = ["Dominic Vonk <dominic@dovocode.com>"]
+description = "Workstation DSL (.ws) syntax highlighting and language server support"
+repository = "https://github.com/dovocode/workstation"
+
+[grammars.workstation]
+repository = "https://github.com/dovocode/workstation"
+rev = "b2ab5a6e1dacfa01088c43bf6b4b51fb72bdd32f"
+path = "editors/tree-sitter-workstation"
+
+[language_servers.workstation]
+name = "Workstation LSP"
+languages = ["Workstation"]

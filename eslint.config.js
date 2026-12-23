@@ -5,6 +5,6 @@ export default tseslint.config(
   eslint.configs.recommended,
   ...tseslint.configs.recommended,
   {
-    ignores: ["dist", "website/.docusaurus", "website/static/api"],
+    ignores: ["dist", "editors", "website/.docusaurus", "website/static/api"],
   },
 );

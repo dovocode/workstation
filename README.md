@@ -166,7 +166,7 @@ node dist/cli.js export-ws --output workstation.ws
 - [Workstation DSL (`.ws`) specification](docs/dsl-spec.md)
 - [Parameterized `.ws` modules, external extensions, and the Go SDK (`pkg/workstation`)](docs/extensions.md)
 - [Migrating from `workstation.config.ts` to `workstation.ws`](docs/migration-to-ws.md)
-- [VS Code, Neovim, and Helix editor support](editors/vscode/README.md)
+- [VS Code extension](editors/vscode/README.md), [Zed extension](editors/zed/README.md), and [Tree-sitter grammar](editors/tree-sitter-workstation/)
 
 ## Managed setup
 

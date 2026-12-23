@@ -1,0 +1,14 @@
+.vscode/**
+.vscode-test/**
+node_modules/**
+src/**
+test/**
+dist/*.map
+dist/resolveBinary.mjs
+esbuild.mjs
+tsconfig.json
+pnpm-lock.yaml
+pnpm-workspace.yaml
+package-lock.json
+*.vsix
+.DS_Store
