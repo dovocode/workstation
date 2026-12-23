@@ -33,7 +33,7 @@ import (
 	"github.com/dovocode/workstation/internal/selfupdate"
 )
 
-var version = "0.8.4"
+var version = "0.8.5"
 
 const defaultConfigFile = "workstation.ws"
 
