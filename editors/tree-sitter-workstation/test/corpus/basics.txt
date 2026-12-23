@@ -1,0 +1,262 @@
+================================================================================
+Workstation header, imports, guards, and let bindings
+================================================================================
+
+// Main workstation header
+workstation "dominic-workstation" {
+  managers {
+    darwin = brew
+    linux  = apt
+  }
+}
+
+let home_bin: string = "${ctx.home}/.local/bin"
+
+import "./packages.ws"
+import "./macos.ws" on darwin
+
+on machine "mac-studio" {
+  use "./postgres.ws" {
+    version = "17"
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (comment)
+  (workstation_statement
+    name: (string
+      (string_content))
+    body: (block
+      (sub_block
+        name: (identifier)
+        body: (block
+          (field
+            key: (identifier)
+            value: (identifier))
+          (field
+            key: (identifier)
+            value: (identifier))))))
+  (let_statement
+    name: (identifier)
+    type: (type_ref
+      name: (identifier))
+    value: (string
+      (interpolation
+        (member_expr
+          object: (identifier)
+          property: (identifier)))
+      (string_content)))
+  (import_statement
+    path: (string
+      (string_content)))
+  (import_statement
+    path: (string
+      (string_content))
+    guard: (guard
+      target: (guard_target)))
+  (on_statement
+    guard: (guard
+      target: (guard_target)
+      machine: (string
+        (string_content)))
+    body: (statement_block
+      (use_statement
+        path: (string
+          (string_content))
+        options: (block
+          (field
+            key: (identifier)
+            value: (string
+              (string_content))))))))
+
+================================================================================
+Resources, shell directives, tasks, and aliases
+================================================================================
+
+tools mise {
+  go = "latest"
+  "npm:@openai/codex" = "latest"
+} {
+  depends_on = ["file:~/.config/mise/config.toml"]
+}
+
+symlink "dotfiles/gitconfig" -> "~/.gitconfig"
+
+shell zshrc {
+  prepend_path "${ctx.home}/.local/bin"
+  export EDITOR = "zed --wait"
+  eval "mise" ["activate", "zsh"] guard = "mise"
+  if command_exists("starship") {
+    source "~/.zshrc.local" optional = true
+  }
+}
+
+task "check" = sh.run("go", ["test", "./..."])
+alias c = "check"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (tools_statement
+    manager: (identifier)
+    packages: (map_expr
+      (field
+        key: (identifier)
+        value: (string
+          (string_content)))
+      (field
+        key: (string
+          (string_content))
+        value: (string
+          (string_content))))
+    options: (block
+      (field
+        key: (identifier)
+        value: (list_expr
+          (string
+            (string_content))))))
+  (symlink_statement
+    source: (string
+      (string_content))
+    target: (string
+      (string_content)))
+  (shell_statement
+    target: (identifier)
+    body: (shell_block
+      (shell_directive_statement
+        directive: (shell_directive)
+        value: (string
+          (interpolation
+            (member_expr
+              object: (identifier)
+              property: (identifier)))
+          (string_content)))
+      (shell_binding_statement
+        directive: (shell_directive)
+        name: (identifier)
+        value: (string
+          (string_content)))
+      (shell_eval_statement
+        directive: (shell_directive)
+        command: (string
+          (string_content))
+        args: (list_expr
+          (string
+            (string_content))
+          (string
+            (string_content))))
+      (field
+        key: (identifier)
+        value: (string
+          (string_content)))
+      (shell_if_statement
+        condition: (call_expr
+          function: (identifier)
+          (string
+            (string_content)))
+        body: (shell_block
+          (shell_source_statement
+            directive: (shell_directive)
+            path: (string
+              (string_content)))
+          (field
+            key: (identifier)
+            value: (boolean))))))
+  (task_statement
+    name: (string
+      (string_content))
+    expr: (call_expr
+      function: (member_expr
+        object: (identifier)
+        property: (identifier))
+      (string
+        (string_content))
+      (list_expr
+        (string
+          (string_content))
+        (string
+          (string_content)))))
+  (alias_statement
+    name: (identifier)
+    target: (string
+      (string_content))))
+
+================================================================================
+Params, extensions, raw strings, escapes, and conditionals
+================================================================================
+
+param tags: list[string] = ["dev"]
+
+when ctx.platform == "darwin" && !empty(tags) {
+  override file inject "~/.zshrc" {
+    mode = 0o644
+    content = """
+      export FOO="$HOME/bar"
+    """
+  }
+
+  ext vscode.extension "dovocode.workstation-dsl" {
+    enabled = true
+  }
+}
+
+after_apply {
+  command = "echo \"done\""
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (param_statement
+    name: (identifier)
+    type: (type_ref
+      name: (identifier)
+      (type_ref
+        name: (identifier)))
+    default: (list_expr
+      (string
+        (string_content))))
+  (when_statement
+    condition: (binary_expr
+      left: (binary_expr
+        left: (member_expr
+          object: (identifier)
+          property: (identifier))
+        right: (string
+          (string_content)))
+      right: (unary_expr
+        operand: (call_expr
+          function: (identifier)
+          (identifier))))
+    body: (statement_block
+      (file_statement
+        format: (identifier)
+        target: (string
+          (string_content))
+        body: (block
+          (field
+            key: (identifier)
+            value: (octal))
+          (field
+            key: (identifier)
+            value: (raw_string))))
+      (ext_statement
+        extension: (identifier)
+        resource_type: (identifier)
+        name: (string
+          (string_content))
+        body: (block
+          (field
+            key: (identifier)
+            value: (boolean))))))
+  (after_apply_statement
+    body: (block
+      (field
+        key: (identifier)
+        value: (string
+          (string_content)
+          (escape_sequence)
+          (string_content)
+          (escape_sequence))))))
